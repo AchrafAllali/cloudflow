@@ -1,4 +1,4 @@
-"""Pipeline des séismes : API -> bronze -> silver -> PostgreSQL."""
+"""Pipeline des séismes : API -> bronze -> silver -> PostgreSQL -> gold."""
 import csv
 import io
 import json
@@ -19,6 +19,22 @@ def s3_client():
         aws_access_key_id=os.environ["S3_ACCESS_KEY"],
         aws_secret_access_key=os.environ["S3_SECRET_KEY"],
         region_name="us-east-1")
+
+
+def connect():
+    return psycopg2.connect(
+        host="postgres", dbname="warehouse",
+        user=os.environ["WAREHOUSE_USER"],
+        password=os.environ["WAREHOUSE_PASSWORD"])
+
+
+def run_sql(sql):
+    conn = connect()
+    with conn, conn.cursor() as cur:
+        cur.execute(sql)
+        result = cur.fetchone() if cur.description else None
+    conn.close()
+    return result
 
 
 @dag(schedule="@daily", start_date=datetime(2026, 12, 1), catchup=False,
@@ -60,10 +76,7 @@ def seismes_pipeline():
     def load(source):
         body = s3_client().get_object(Bucket="silver", Key=source)["Body"]
         rows = list(csv.reader(io.StringIO(body.read().decode("utf-8"))))[1:]
-        conn = psycopg2.connect(
-            host="postgres", dbname="warehouse",
-            user=os.environ["WAREHOUSE_USER"],
-            password=os.environ["WAREHOUSE_PASSWORD"])
+        conn = connect()
         with conn, conn.cursor() as cur:
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS silver.seismes (
@@ -78,7 +91,31 @@ def seismes_pipeline():
         conn.close()
         print(f"{len(rows)} lignes chargées depuis {source}")
 
-    load(clean(ingest()))
+    @task
+    def quality():
+        total, invalid = run_sql("""
+            SELECT count(*), count(*) FILTER (WHERE
+                magnitude NOT BETWEEN -2 AND 10
+                OR latitude NOT BETWEEN -90 AND 90
+                OR longitude NOT BETWEEN -180 AND 180
+                OR date_utc IS NULL)
+            FROM silver.seismes""")
+        if total == 0 or invalid > 0:
+            raise ValueError(f"Qualité KO : {total} lignes, {invalid} invalides")
+        print(f"Qualité OK : {total} lignes")
+
+    @task
+    def gold():
+        run_sql("""
+            CREATE OR REPLACE VIEW gold.seismes_par_jour AS
+            SELECT (date_utc AT TIME ZONE 'UTC')::date AS jour,
+                   count(*) AS nombre,
+                   max(magnitude) AS magnitude_max,
+                   round(avg(magnitude), 2) AS magnitude_moyenne
+            FROM silver.seismes
+            GROUP BY 1""")
+
+    load(clean(ingest())) >> quality() >> gold()
 
 
 seismes_pipeline()
