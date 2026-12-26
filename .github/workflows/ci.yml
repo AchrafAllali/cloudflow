@@ -25,3 +25,21 @@ jobs:
 
       - name: Construire l'image de l'API
         run: docker build ./api
+      - name: Demarrer PostgreSQL
+        run: |
+          docker compose up -d postgres
+          timeout 60 sh -c 'until docker compose exec -T postgres psql -h 127.0.0.1 -U cloudflow -d warehouse -c "select 1"; do sleep 2; done'
+
+      - name: Ajouter des donnees d'exemple
+        run: |
+          docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U cloudflow -d warehouse <<'SQL'
+          CREATE TABLE silver.seismes (
+              id text PRIMARY KEY, date_utc timestamptz, magnitude numeric,
+              lieu text, latitude numeric, longitude numeric, profondeur_km numeric);
+          INSERT INTO silver.seismes VALUES
+              ('a1', '2026-12-25 10:00+00', 2.5, 'Test A', 34.0, -117.2, 9),
+              ('a2', '2026-12-26 11:00+00', 4.1, 'Test B', 63.1, -151.4, 5);
+          SQL
+
+      - name: Lancer les modeles et tests dbt
+        run: docker compose --profile dbt run --rm --build dbt build
