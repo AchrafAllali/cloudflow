@@ -1,44 +1,35 @@
-# CloudFlow – Enterprise Data & Cloud Platform
+# CloudFlow – Plateforme de données
 
-## Installation (Windows 10/11)
+Pipeline de données sur les séismes (API publique USGS), exécuté en local avec Docker.
 
-1. PowerShell en administrateur : `wsl --install`, puis redémarrer.
-2. Installer Docker Desktop (backend WSL 2), Git et VS Code.
-3. Créer `C:\Users\<vous>\.wslconfig` :
+![Tableau de bord](docs/images/dashboard.png)
 
-        [wsl2]
-        memory=5GB
-        processors=3
-        swap=4GB
+## Architecture
 
-   Puis `wsl --shutdown` et relancer Docker Desktop.
+    API USGS -> Airflow -> Bronze (JSON) -> Silver (CSV) -> PostgreSQL
+             -> contrôle qualité -> Gold (vue SQL) -> FastAPI + tableau de bord
 
-## Démarrage (dans le dossier du projet)
+## Technologies
+Python, Apache Airflow, SeaweedFS (S3), PostgreSQL, FastAPI, Docker Compose, GitHub Actions
 
-    cp .env.example .env        # puis modifier les mots de passe
-    docker compose --profile orchestration --profile storage up -d
-    docker compose --profile orchestration --profile storage ps
+## Fonctionnalités
+- Pipeline quotidien avec relance automatique des tâches
+- Architecture Medallion (Bronze, Silver, Gold)
+- Contrôle qualité des données
+- Intégration continue (syntaxe, configuration, image Docker)
 
-Créer les buckets :
+## Lancer le projet
 
+    cp .env.example .env        # puis changer les mots de passe
+    docker compose --profile storage --profile orchestration --profile api up -d --build
     docker compose exec seaweedfs sh -c "echo 's3.bucket.create -name bronze' | weed shell"
     docker compose exec seaweedfs sh -c "echo 's3.bucket.create -name silver' | weed shell"
 
-## Vérification
-- Airflow : http://localhost:8080 (utilisateur `admin`). Mot de passe :
+Mot de passe Airflow (utilisateur `admin`) :
 
-        docker compose exec airflow cat /opt/airflow/simple_auth_manager_passwords.json.generated
+    docker compose exec airflow cat /opt/airflow/simple_auth_manager_passwords.json.generated
 
-- Activer puis lancer le DAG `healthcheck` : les deux tâches doivent être vertes.
+Activer le DAG `seismes_pipeline` sur http://localhost:8080, puis ouvrir http://localhost:8000.
 
-## Arrêt
-
-    docker compose --profile orchestration --profile storage down
-
-`down -v` supprime aussi toutes les données.
-
-## Git
-
-    git init
-    git add .
-    git commit -m "Phase 1 : environnement Docker"
+## Prochaines étapes
+Spark, Kafka, dbt, Terraform, Ansible, Prometheus et Grafana.
