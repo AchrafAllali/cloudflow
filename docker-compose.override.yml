@@ -10,3 +10,16 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD}
     ports: ["127.0.0.1:8000:8000"]
     mem_limit: 256m
+
+  dbt:
+    build: ./dbt
+    profiles: ["dbt"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./dbt:/dbt
+    mem_limit: 512m

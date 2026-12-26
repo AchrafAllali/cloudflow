@@ -1,0 +1,4 @@
+name: cloudflow
+version: "1.0"
+profile: cloudflow
+model-paths: ["models"]

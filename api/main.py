@@ -17,7 +17,7 @@ def stats():
         row_factory=dict_row,
     ) as conn:
         return conn.execute(
-            "SELECT * FROM gold.seismes_par_jour ORDER BY jour DESC"
+            "SELECT * FROM gold.stats_jour ORDER BY jour DESC"
         ).fetchall()
 
 #partie 2
